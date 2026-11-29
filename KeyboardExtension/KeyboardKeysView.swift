@@ -76,6 +76,8 @@ final class KeyboardKeysView: UIView {
     /// 字母鍵上左右滑動超過這個距離（以手指按下的位置起算、橫向為主）就變成移動游標（FR-U31）。
     /// 比一個鍵寬略大：小幅滑到隔壁鍵仍是「改按隔壁鍵」。
     private let keyDragDistance: CGFloat = 36
+    /// 長按次選字選單：手指移動超過這個距離才開始換選項。
+    private let popupSelectSlop: CGFloat = 10
     private let backspaceDelay: TimeInterval = 0.4
     private let backspaceInterval: TimeInterval = 0.08
     /// 空白鍵上橫向移動超過這個距離就直接進入移動游標模式（不用長按）。
@@ -287,6 +289,8 @@ final class KeyboardKeysView: UIView {
         var flicked = false
         /// 長按選單裡排第一個的次選字（FR-U25）。
         var secondaryInPopup: String?
+        /// 選單出現時手指的位置；移動超過 `popupSelectSlop` 前固定選第一個（次選字）。
+        var popupAnchorX: CGFloat?
         /// 觸控板加速：上一次移動的位置與時間。
         var lastMoveX: CGFloat = 0
         var lastMoveTime: TimeInterval = 0
@@ -405,6 +409,11 @@ final class KeyboardKeysView: UIView {
             }
         case .char:
             if let popup = gesture.alternates {
+                if let anchor = gesture.popupAnchorX {
+                    // 長按次選字的選單：手指晃動不到 popupSelectSlop 不換選項，避免跳離預設的次選字
+                    guard abs(point.x - anchor) > popupSelectSlop else { break }
+                    gesture.popupAnchorX = nil
+                }
                 popup.updateSelection(atX: point.x)
             } else if flickEnabled {
                 handleFlick(gesture, to: point)
@@ -584,12 +593,21 @@ final class KeyboardKeysView: UIView {
         let popup = AlternatesPopupView(options: options, palette: palette)
         let size = popup.preferredSize
         let rect = gesture.frame.rect
-        let x = min(max(rect.midX - size.width / 2, 0), max(bounds.width - size.width, 0))
+        let secondaryFirst = gesture.secondaryInPopup != nil
+        // 次選字排第一格時，讓第一格對準手指（往右滑選其他字元）；其他情況對著按鍵置中
+        var x = secondaryFirst ? gesture.last.x - 4 - popup.cellWidth / 2 : rect.midX - size.width / 2
+        x = min(max(x, 0), max(bounds.width - size.width, 0))  // 靠邊的鍵放不下時往內挪
         popup.frame = CGRect(x: x, y: max(rect.minY - 4 - size.height, -previewHeadroom + 2), width: size.width, height: size.height)
         addSubview(popup)
         gesture.alternates = popup
         gesture.consumed = true
-        popup.updateSelection(atX: gesture.last.x)
+        if secondaryFirst {
+            // 預設選中次選字：按住後直接放開就是它；手指移動超過一點距離才開始換選項
+            popup.select(index: 0)
+            gesture.popupAnchorX = gesture.last.x
+        } else {
+            popup.updateSelection(atX: gesture.last.x)
+        }
     }
 }
 
@@ -600,7 +618,7 @@ final class AlternatesPopupView: UIView {
     private let palette: ThemePalette?
     private(set) var selectedIndex = 0
 
-    private let cellWidth: CGFloat = 38
+    let cellWidth: CGFloat = 38
     private let cellHeight: CGFloat = 52
 
     var preferredSize: CGSize {
@@ -645,6 +663,12 @@ final class AlternatesPopupView: UIView {
         for (index, label) in labels.enumerated() {
             label.frame = CGRect(x: 4 + cellWidth * CGFloat(index), y: 4, width: cellWidth, height: bounds.height - 8)
         }
+    }
+
+    /// 直接選中第 `index` 個選項（長按次選字時預設選第一個）。
+    func select(index: Int) {
+        selectedIndex = min(max(index, 0), options.count - 1)
+        updateHighlight()
     }
 
     /// `x` 是按鍵區座標；換算成選項編號並高亮。
