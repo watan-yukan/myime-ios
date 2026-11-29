@@ -82,6 +82,8 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
     public var fullWidthPunctuation = true
     /// 字母鍵上方小字的輸入方式（FR-U25）；nil 表示依裝置預設：iPhone 長按、iPad 下滑（比照原生）。
     public var secondaryInput: SecondaryInput?
+    /// 長按輸入次選字要按住多久（FR-U25，預設「中」）。
+    public var longPressSpeed = LongPressSpeed.medium
     /// 打的碼查不到字時，把一碼換成鄰近按鍵再查，候選列以淡色顯示（FR-K15）。
     public var fuzzyNeighborKeys = true
     /// 組字時停用組不出字的下一個字根鍵；開啟時空白鍵上滑切換中 / 英（FR-K16，預設關閉）。
@@ -108,7 +110,7 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, keySound, haptics, autoCapitalize, doubleSpacePeriod
         case spaceSwipeUpEnglish, spaceSwipeUpAppendSpace, autoCapitalizeEnglishSend
-        case fullWidthPunctuation, secondaryInput, fuzzyNeighborKeys, commitFlash, cursorSpeed, blockInvalidKeys, keycapLabel, composingDisplay, candidateCount
+        case fullWidthPunctuation, secondaryInput, longPressSpeed, fuzzyNeighborKeys, commitFlash, cursorSpeed, blockInvalidKeys, keycapLabel, composingDisplay, candidateCount
         case phraseLearning, builtinLexicon, clipboard, theme, backup
     }
 
@@ -136,6 +138,7 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
            (try? legacy.decodeIfPresent(Bool.self, forKey: .flickSecondary)) == false {
             secondaryInput = .off  // 舊版「字母鍵下滑輸入」關閉 → 關閉；開啟則改用裝置預設
         }
+        longPressSpeed = (try? c.decodeIfPresent(LongPressSpeed.self, forKey: .longPressSpeed)) ?? d.longPressSpeed
         fuzzyNeighborKeys = try c.decodeIfPresent(Bool.self, forKey: .fuzzyNeighborKeys) ?? d.fuzzyNeighborKeys
         commitFlash = try c.decodeIfPresent(Bool.self, forKey: .commitFlash) ?? d.commitFlash
         blockInvalidKeys = try c.decodeIfPresent(Bool.self, forKey: .blockInvalidKeys) ?? d.blockInvalidKeys
@@ -233,5 +236,19 @@ extension KeyboardSettings {
     /// 實際使用的次選字輸入方式。
     public func resolvedSecondaryInput(isPad: Bool) -> SecondaryInput {
         secondaryInput ?? SecondaryInput.deviceDefault(isPad: isPad)
+    }
+}
+
+/// 長按輸入次選字的速度（FR-U25）。
+public enum LongPressSpeed: String, Codable, Equatable, Sendable, CaseIterable {
+    case fast, medium, slow
+
+    /// 要按住多久（秒）才換成次選字。
+    public var delay: Double {
+        switch self {
+        case .fast: return 0.25
+        case .medium: return 0.3
+        case .slow: return 0.4
+        }
     }
 }

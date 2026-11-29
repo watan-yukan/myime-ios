@@ -71,8 +71,8 @@ final class KeyboardKeysView: UIView {
     private let previewSecondaryLabel = UILabel()
 
     private let longPressDelay: TimeInterval = 0.45
-    /// 長按輸入次選字要按住多久（FR-U25）。
-    private let secondaryLongPressDelay: TimeInterval = 0.4
+    /// 長按輸入次選字要按住多久（FR-U25）；依設定的長按速度調整（快 0.25／中 0.3／慢 0.4 秒）。
+    var secondaryLongPressDelay: TimeInterval = 0.3
     /// 字母鍵上左右滑動超過這個距離（以手指按下的位置起算、橫向為主）就變成移動游標（FR-U31）。
     /// 比一個鍵寬略大：小幅滑到隔壁鍵仍是「改按隔壁鍵」。
     private let keyDragDistance: CGFloat = 36

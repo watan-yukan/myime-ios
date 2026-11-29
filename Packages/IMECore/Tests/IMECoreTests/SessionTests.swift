@@ -500,6 +500,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(s.fuzzyNeighborKeys, "FR-K15：鄰鍵容錯預設開啟")
         XCTAssertTrue(s.commitFlash, "FR-U29：空白送字放大提示預設開啟")
         XCTAssertEqual(s.cursorSpeed, .medium, "FR-U04：游標速度預設「中」")
+        XCTAssertEqual(s.longPressSpeed, .medium, "FR-U25：長按速度預設「中」")
         XCTAssertEqual(s.composingDisplay, .bar, "FR-K13：預設顯示在鍵盤上方")
         XCTAssertEqual(s.theme, ThemeSelection(id: "native", appearance: .system))
         XCTAssertEqual(s.clipboard.maxItems, 20)
@@ -521,6 +522,7 @@ final class SettingsTests: XCTestCase {
         settings.theme = ThemeSelection(id: "morandi", appearance: .dark)
         settings.clipboard.maxItems = 50
         settings.cursorSpeed = .slow
+        settings.longPressSpeed = .fast
         let store = SettingsStore(url: file)
         try store.save(settings)
         XCTAssertEqual(store.load().settings, settings)
@@ -537,6 +539,16 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(s.fuzzyNeighborKeys)
         XCTAssertTrue(s.commitFlash)
         XCTAssertEqual(s.cursorSpeed, .medium)
+    }
+
+    func testLongPressSpeedLevelsAndUnknownValue() throws {
+        XCTAssertEqual(LongPressSpeed.fast.delay, 0.25)
+        XCTAssertEqual(LongPressSpeed.medium.delay, 0.3)
+        XCTAssertEqual(LongPressSpeed.slow.delay, 0.4, "「慢」等於原本的 0.4 秒")
+        try Data(#"{ "schemaVersion": 1, "longPressSpeed": "instant", "keySound": false }"#.utf8).write(to: file)
+        let s = SettingsStore(url: file).load().settings
+        XCTAssertEqual(s.longPressSpeed, .medium, "看不懂的值用預設，不影響其他設定")
+        XCTAssertFalse(s.keySound)
     }
 
     func testCursorSpeedLevelsAndUnknownValue() throws {

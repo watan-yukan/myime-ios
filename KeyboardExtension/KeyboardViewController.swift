@@ -239,6 +239,7 @@ final class KeyboardViewController: UIInputViewController {
         settings = SettingsStore(url: url).load().settings
         session?.settings = settings
         keysView.secondaryMode = settings.resolvedSecondaryInput(isPad: UIDevice.current.userInterfaceIdiom == .pad)
+        keysView.secondaryLongPressDelay = settings.longPressSpeed.delay
         keysView.trackpadStep = CGFloat(settings.cursorSpeed.pointsPerStep)
         keysView.trackpadMaxAcceleration = settings.cursorSpeed.maxAcceleration
         keysView.spaceSwipeUpEnabled = settings.blockInvalidKeys
