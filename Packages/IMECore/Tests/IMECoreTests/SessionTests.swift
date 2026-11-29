@@ -328,15 +328,16 @@ final class SessionTests: XCTestCase {
     }
 
     func testSymbolWhileComposingFollowsAutoCapitalizeSetting() {
+        // 測試碼表把 `,` `.` 當字根（照常組字），所以用不是字根的 `?`
         let (on, onOutput) = make()  // 空白輸入框＝句首，預設套用自動大寫
         tap(on, "ab")
-        on.tap(LayoutKey(char: "."))
-        XCTAssertEqual(onOutput.visibleText, "Ab.", "符號維持半形、依設定自動大寫、不補空格")
+        on.tap(LayoutKey(char: "?"))
+        XCTAssertEqual(onOutput.visibleText, "Ab?", "符號維持半形、依設定自動大寫、不補空格")
 
         let (off, offOutput) = make { $0.autoCapitalizeEnglishSend = false }
         tap(off, "ab")
-        off.tap(LayoutKey(char: "."))
-        XCTAssertEqual(offOutput.visibleText, "ab.")
+        off.tap(LayoutKey(char: "?"))
+        XCTAssertEqual(offOutput.visibleText, "ab?")
     }
 
     func testLegacyFlickSecondaryOffMapsToOff() throws {
