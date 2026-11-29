@@ -446,12 +446,12 @@ final class SessionTests: XCTestCase {
     }
 
     func testShiftedLetterIsNeverBlocked() {
-        let (session, output) = make { $0.blockInvalidKeys = true }
+        let (session, output) = make { $0.blockInvalidKeys = true; $0.autoCapitalizeEnglishSend = false }
         tap(session, "a")
         session.tap(shiftKey)
         XCTAssertFalse(session.isKeyBlocked(LayoutKey(char: "z")), "Shift 直輸大寫英文，不受停用影響")
         tap(session, "z")
-        XCTAssertEqual(output.visibleText, "一Z")
+        XCTAssertEqual(output.visibleText, "aZ", "組字中 Shift + 字母：字根當英文＋大寫（FR-K17）")
     }
 
     func testToggleInputModeLetsBlockedLettersThrough() {

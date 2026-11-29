@@ -59,8 +59,10 @@ public struct Composer {
         case .key(let character):
             return handleKey(character)
         case .shiftedKey(let character):
-            // Shift + 字母：先送出組字中的內容，再直輸大寫，不進入組字（FR-E02）
-            return commitForPassthrough() + [.insert(String(character).uppercased())]
+            // Shift + 字母：直輸大寫，不進入組字（FR-E02）。組字中時當成在打英文，
+            // 字根（英文，依設定自動大寫）接上大寫字母一起送出，例如 ab + C → abC（FR-K17）
+            let upper = String(character).uppercased()
+            return state.isComposing ? commit(englishCode + upper) : [.insert(upper)]
         case .space:
             return handleSpace()
         case .backspace:

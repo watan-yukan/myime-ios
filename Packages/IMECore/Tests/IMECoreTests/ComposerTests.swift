@@ -249,11 +249,12 @@ final class ComposerTests: XCTestCase {
         XCTAssertEqual(c.state, .idle)
     }
 
-    func testShiftedKeyCommitsThenInsertsUppercase() {
+    func testShiftedKeyInsertsUppercaseAndSendsCodeAsEnglish() {
         var c = composer()
         XCTAssertEqual(c.handle(.shiftedKey("h")), [.insert("H")])
-        type("a", into: &c)
-        XCTAssertEqual(c.handle(.shiftedKey("h")), [.insert("一"), .insert("H")])
+        type("ab", into: &c)
+        XCTAssertEqual(c.handle(.shiftedKey("c")), [.insert("abC")], "組字中：字根當英文＋大寫字母（FR-K17）")
+        XCTAssertEqual(c.state, .idle)
     }
 
     // MARK: - 組字顯示於輸入框（FR-K13）
