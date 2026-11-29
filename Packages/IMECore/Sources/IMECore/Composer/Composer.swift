@@ -19,13 +19,6 @@ public struct Composer {
     public private(set) var mode: InputMode = .chinese
     /// 中文模式下，非字根的半形符號轉成全形（FR-K09）。
     public var fullWidthPunctuation = true
-    /// 數字列開啟時，組字中的數字鍵直接選字（FR-U22，預設關閉）。
-    public var numberRowSelection = false
-    /// 數字選字的對應：`1` 選第一個…`0` 選第十個（TBD-14，依原生規則決定）。
-    public var selectionKeys = SelectionKeys.digitsFromOne
-    /// 候選列目前顯示的第一個候選位置（展開候選表翻頁時由 UI 設定）；數字選字以此為起點。
-    /// 每次字根改變都會歸零。
-    public var selectionWindowStart = 0
     /// 停用組不出字的下一個字根鍵（FR-K16，預設關閉）：按了不動作。
     public var blockInvalidKeys = false
     /// 鄰鍵容錯（FR-K15，預設開啟）。
@@ -91,11 +84,9 @@ public struct Composer {
             // 候選列清除鍵：丟掉字根，不送出（FR-U30）
             guard state.isComposing else { return [] }
             state = .idle
-            selectionWindowStart = 0
             return display == .inline ? [.clearMarked] : []
         case .contextChanged:
             // 游標移動或切換欄位：清除組字，不送出（FR-K14）
-            selectionWindowStart = 0
             guard state.isComposing else { return [] }
             state = .idle
             return display == .inline ? [.clearMarked] : []
@@ -117,30 +108,32 @@ public struct Composer {
         }
     }
 
-    /// 把組字內容當英文送出（FR-E01、E03、E04、E07）。
-    private mutating func sendEnglish() -> [OutputAction] {
+    /// 組字內容當英文時的文字：依設定套用自動大寫（FR-E07）。
+    private var englishCode: String {
         var text = state.code
         if capitalizeEnglishSend, let first = text.first {
             text = first.uppercased() + text.dropFirst()
         }
+        return text
+    }
+
+    /// 把組字內容當英文送出（FR-E01、E03、E04、E07）。
+    private mutating func sendEnglish() -> [OutputAction] {
+        var text = englishCode
         if appendSpaceAfterEnglish { text += " " }
         return commit(text)
     }
 
     private mutating func handleKey(_ character: Character) -> [OutputAction] {
         let key = character.lowercased().first ?? character
-        if numberRowSelection, state.isComposing, !codeKeys.contains(key),
-           let offset = selectionKeys.pageOffset(for: key) {
-            // 數字列選字（FR-U22）：該位置沒有候選時不動作，避免誤送數字
-            let index = selectionWindowStart + offset
-            let all = state.allCandidates
-            guard all.indices.contains(index) else { return [] }
-            return commit(all[index])
-        }
         guard codeKeys.contains(key) else {
-            // 非字根鍵（數字、其他符號）：送出組字中的內容後直接輸入；符號轉全形（FR-K09）
+            if state.isComposing {
+                // 組字中遇到數字或符號：當成在打英文，送出字根（英文，依設定自動大寫）＋半形符號，不補空格（FR-K17）
+                return commit(englishCode + String(character))
+            }
+            // 沒在組字：直接輸入；中文模式符號轉全形（FR-K09）
             let text = fullWidthPunctuation ? Punctuation.convert(character) : String(character)
-            return commitForPassthrough() + [.insert(text)]
+            return [.insert(text)]
         }
         guard state.code.count < Self.maxBufferLength else { return [] }
         guard !isBlocked(key) else { return [] }  // FR-K16
@@ -206,13 +199,11 @@ public struct Composer {
             fuzzy = NeighborKeys.candidates(for: code, source: source)
         }
         state = ComposerState(code: code, candidates: candidates, status: status, fuzzyCandidates: fuzzy)
-        selectionWindowStart = 0
     }
 
     private mutating func commit(_ text: String) -> [OutputAction] {
         lastCommittedCandidate = state.candidates.contains(text) ? text : nil
         state = .idle
-        selectionWindowStart = 0
         return [.insert(text)]
     }
 

@@ -256,7 +256,6 @@ public final class KeyboardSession {
         composer.doubleSpacePeriod = settings.doubleSpacePeriod
         composer.spaceSwipeUpEnglish = settings.spaceSwipeUpEnglish
         composer.appendSpaceAfterEnglish = settings.spaceSwipeUpAppendSpace
-        composer.numberRowSelection = settings.numberRow
         composer.fuzzyNeighborKeys = settings.fuzzyNeighborKeys
         composer.blockInvalidKeys = settings.blockInvalidKeys
         configurePhraseStore()

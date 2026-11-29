@@ -103,10 +103,10 @@ final class ModeAndPunctuationTests: XCTestCase {
         XCTAssertEqual(c.handle(.key("!")), [.insert("!")])
     }
 
-    func testPunctuationAfterCompositionCommitsFirst() {
+    func testPunctuationAfterCompositionSendsCodeAsEnglish() {
         var c = composer()
         c.handle(.key("a"))
-        XCTAssertEqual(c.handle(.key("?")), [.insert("一"), .insert("？")])
+        XCTAssertEqual(c.handle(.key("?")), [.insert("a?")], "組字中遇到符號：字根當英文、符號半形（FR-K17）")
     }
 
     func testPunctuationTableCoversCommonSymbols() {

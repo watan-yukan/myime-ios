@@ -253,7 +253,7 @@ final class BackupTests: XCTestCase {
 
     private func makeBackup() -> BackupFile {
         var settings = KeyboardSettings()
-        settings.numberRow = true
+        settings.keySound = false
         settings.theme = ThemeSelection(id: "oled", appearance: .dark)
         return BackupFile(
             appVersion: "1.0.0", createdAt: date, settings: settings,
@@ -264,7 +264,7 @@ final class BackupTests: XCTestCase {
     func testRoundTrip() throws {
         let data = try BackupCodec.encode(makeBackup())
         let result = try BackupCodec.restore(from: data)
-        XCTAssertEqual(result.settings?.numberRow, true)
+        XCTAssertEqual(result.settings?.keySound, false)
         XCTAssertEqual(result.settings?.theme.id, "oled")
         XCTAssertEqual(result.phrases, makeBackup().phrases)
         XCTAssertEqual(result.tableHint?.sourceFileName, "sample.cin")
@@ -282,7 +282,7 @@ final class BackupTests: XCTestCase {
     func testBrokenSectionIsSkippedOthersRestored() throws {
         let json = #"""
         { "app": "MyIME", "schemaVersion": 1, "appVersion": "1.0", "createdAt": "2027-01-15T08:00:00Z",
-          "settings": { "numberRow": "oops-not-a-bool" },
+          "settings": { "keySound": "oops-not-a-bool" },
           "phrases": [ { "text": "信義", "count": 2, "source": "learned" } ] }
         """#
         let result = try BackupCodec.restore(from: Data(json.utf8))

@@ -320,11 +320,32 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(output.visibleText, "？?")
     }
 
-    func testNumberRowSelectionSetting() {
-        let (session, output) = make { $0.numberRow = true }
+    func testDigitWhileComposingSendsCodeAsEnglish() {
+        let (session, output) = make { $0.autoCapitalizeEnglishSend = false }
         tap(session, "a")
         session.tap(LayoutKey(char: "2"))
-        XCTAssertEqual(output.visibleText, "二")
+        XCTAssertEqual(output.visibleText, "a2", "組字中按數字：字根當英文＋數字（FR-K17）")
+    }
+
+    func testSymbolWhileComposingFollowsAutoCapitalizeSetting() {
+        let (on, onOutput) = make()  // 空白輸入框＝句首，預設套用自動大寫
+        tap(on, "ab")
+        on.tap(LayoutKey(char: "."))
+        XCTAssertEqual(onOutput.visibleText, "Ab.", "符號維持半形、依設定自動大寫、不補空格")
+
+        let (off, offOutput) = make { $0.autoCapitalizeEnglishSend = false }
+        tap(off, "ab")
+        off.tap(LayoutKey(char: "."))
+        XCTAssertEqual(offOutput.visibleText, "ab.")
+    }
+
+    func testLegacyFlickSecondaryOffMapsToOff() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("legacy-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(#"{ "schemaVersion": 1, "flickSecondary": false, "numberRow": true }"#.utf8).write(to: file)
+        XCTAssertEqual(SettingsStore(url: file).load().settings.secondaryInput, .off, "舊版關閉下滑 → 關閉")
+        try Data(#"{ "schemaVersion": 1, "flickSecondary": true }"#.utf8).write(to: file)
+        XCTAssertNil(SettingsStore(url: file).load().settings.secondaryInput, "舊版開啟 → 依裝置預設")
     }
 
     func testGlobeAndEmojiKeysAreLeftToTheView() {
@@ -472,8 +493,9 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(s.keySound && s.haptics && s.autoCapitalize && s.doubleSpacePeriod)
         XCTAssertTrue(s.spaceSwipeUpEnglish, "FR-E04：預設開啟")
         XCTAssertFalse(s.spaceSwipeUpAppendSpace)
-        XCTAssertFalse(s.numberRow, "FR-U22：預設關閉")
-        XCTAssertTrue(s.flickSecondary, "FR-U25：下滑輸入預設開啟")
+        XCTAssertNil(s.secondaryInput, "FR-U25：沒設定過時依裝置預設")
+        XCTAssertEqual(s.resolvedSecondaryInput(isPad: false), .longPress, "iPhone 預設長按")
+        XCTAssertEqual(s.resolvedSecondaryInput(isPad: true), .flick, "iPad 預設下滑（比照原生）")
         XCTAssertTrue(s.fuzzyNeighborKeys, "FR-K15：鄰鍵容錯預設開啟")
         XCTAssertTrue(s.commitFlash, "FR-U29：空白送字放大提示預設開啟")
         XCTAssertEqual(s.cursorSpeed, .medium, "FR-U04：游標速度預設「中」")
@@ -492,7 +514,7 @@ final class SettingsTests: XCTestCase {
 
     func testSaveAndLoadRoundTrip() throws {
         var settings = KeyboardSettings()
-        settings.numberRow = true
+        settings.secondaryInput = .off
         settings.composingDisplay = .inline
         settings.keycapLabel = .radical
         settings.theme = ThemeSelection(id: "morandi", appearance: .dark)
@@ -504,13 +526,13 @@ final class SettingsTests: XCTestCase {
     }
 
     func testPartialFileUsesDefaultsForMissingFields() throws {
-        try Data(#"{ "schemaVersion": 1, "numberRow": true, "theme": { "id": "oled" } }"#.utf8).write(to: file)
+        try Data(#"{ "schemaVersion": 1, "keySound": false, "theme": { "id": "oled" } }"#.utf8).write(to: file)
         let s = SettingsStore(url: file).load().settings
-        XCTAssertTrue(s.numberRow)
+        XCTAssertFalse(s.keySound)
         XCTAssertEqual(s.theme.id, "oled")
         XCTAssertEqual(s.theme.appearance, .system)
         XCTAssertTrue(s.haptics)
-        XCTAssertTrue(s.flickSecondary, "舊設定檔沒有這個欄位時用預設值")
+        XCTAssertNil(s.secondaryInput, "舊設定檔沒有這個欄位時用裝置預設")
         XCTAssertTrue(s.fuzzyNeighborKeys)
         XCTAssertTrue(s.commitFlash)
         XCTAssertEqual(s.cursorSpeed, .medium)
@@ -520,10 +542,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(CursorSpeed.fast.pointsPerStep, 6, "「快」等於原本的速度")
         XCTAssertLessThan(CursorSpeed.medium.pointsPerStep, CursorSpeed.slow.pointsPerStep)
         XCTAssertEqual(CursorSpeed.slow.maxAcceleration, 1, "「慢」不加速")
-        try Data(#"{ "schemaVersion": 1, "cursorSpeed": "warp", "numberRow": true }"#.utf8).write(to: file)
+        try Data(#"{ "schemaVersion": 1, "cursorSpeed": "warp", "keySound": false }"#.utf8).write(to: file)
         let s = SettingsStore(url: file).load().settings
         XCTAssertEqual(s.cursorSpeed, .medium, "看不懂的值用預設，不影響其他設定")
-        XCTAssertTrue(s.numberRow)
+        XCTAssertFalse(s.keySound)
     }
 
     func testCorruptFileFallsBackToDefaultsAndKeepsTheOldFile() throws {
@@ -534,10 +556,10 @@ final class SettingsTests: XCTestCase {
     }
 
     func testNewerFileIsReadOnly() throws {
-        try Data(#"{ "schemaVersion": 9, "numberRow": true }"#.utf8).write(to: file)
+        try Data(#"{ "schemaVersion": 9, "keySound": false }"#.utf8).write(to: file)
         let result = SettingsStore(url: file).load()
         XCTAssertFalse(result.writable)
-        XCTAssertTrue(result.settings.numberRow)
+        XCTAssertFalse(result.settings.keySound)
     }
 }
 

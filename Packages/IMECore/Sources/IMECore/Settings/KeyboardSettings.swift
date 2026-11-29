@@ -80,10 +80,8 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
     public var autoCapitalizeEnglishSend = true
     /// 中文模式的半形符號轉全形（FR-K09）。
     public var fullWidthPunctuation = true
-    /// 可選的數字列（FR-U22）。
-    public var numberRow = false
-    /// 字母鍵往下滑輸入上方小字（FR-U25）。
-    public var flickSecondary = true
+    /// 字母鍵上方小字的輸入方式（FR-U25）；nil 表示依裝置預設：iPhone 長按、iPad 下滑（比照原生）。
+    public var secondaryInput: SecondaryInput?
     /// 打的碼查不到字時，把一碼換成鄰近按鍵再查，候選列以淡色顯示（FR-K15）。
     public var fuzzyNeighborKeys = true
     /// 組字時停用組不出字的下一個字根鍵；開啟時空白鍵上滑切換中 / 英（FR-K16，預設關閉）。
@@ -110,8 +108,13 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, keySound, haptics, autoCapitalize, doubleSpacePeriod
         case spaceSwipeUpEnglish, spaceSwipeUpAppendSpace, autoCapitalizeEnglishSend
-        case fullWidthPunctuation, numberRow, flickSecondary, fuzzyNeighborKeys, commitFlash, cursorSpeed, blockInvalidKeys, keycapLabel, composingDisplay, candidateCount
+        case fullWidthPunctuation, secondaryInput, fuzzyNeighborKeys, commitFlash, cursorSpeed, blockInvalidKeys, keycapLabel, composingDisplay, candidateCount
         case phraseLearning, builtinLexicon, clipboard, theme, backup
+    }
+
+    /// 舊版欄位，只在讀取時轉換。`numberRow`（數字列）已移除（2026-11-29），讀到會忽略。
+    private enum LegacyKeys: String, CodingKey {
+        case flickSecondary
     }
 
     public init(from decoder: Decoder) throws {
@@ -128,8 +131,11 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
         autoCapitalizeEnglishSend =
             try c.decodeIfPresent(Bool.self, forKey: .autoCapitalizeEnglishSend) ?? d.autoCapitalizeEnglishSend
         fullWidthPunctuation = try c.decodeIfPresent(Bool.self, forKey: .fullWidthPunctuation) ?? d.fullWidthPunctuation
-        numberRow = try c.decodeIfPresent(Bool.self, forKey: .numberRow) ?? d.numberRow
-        flickSecondary = try c.decodeIfPresent(Bool.self, forKey: .flickSecondary) ?? d.flickSecondary
+        secondaryInput = try? c.decodeIfPresent(SecondaryInput.self, forKey: .secondaryInput)
+        if secondaryInput == nil, let legacy = try? decoder.container(keyedBy: LegacyKeys.self),
+           (try? legacy.decodeIfPresent(Bool.self, forKey: .flickSecondary)) == false {
+            secondaryInput = .off  // 舊版「字母鍵下滑輸入」關閉 → 關閉；開啟則改用裝置預設
+        }
         fuzzyNeighborKeys = try c.decodeIfPresent(Bool.self, forKey: .fuzzyNeighborKeys) ?? d.fuzzyNeighborKeys
         commitFlash = try c.decodeIfPresent(Bool.self, forKey: .commitFlash) ?? d.commitFlash
         blockInvalidKeys = try c.decodeIfPresent(Bool.self, forKey: .blockInvalidKeys) ?? d.blockInvalidKeys
@@ -205,5 +211,27 @@ public enum CursorSpeed: String, Codable, Equatable, Sendable, CaseIterable {
         case .medium: return 2
         case .slow: return 1
         }
+    }
+}
+
+/// 字母鍵上方小字（數字、符號）的輸入方式（FR-U25）。
+public enum SecondaryInput: String, Codable, Equatable, Sendable, CaseIterable {
+    /// 往下滑（iPad 原生的方式）。
+    case flick
+    /// 長按約 0.4 秒（快打時不會因手指滑動而誤判）。
+    case longPress
+    /// 不用，鍵帽不顯示小字。
+    case off
+
+    /// 沒設定過時的預設：iPhone 長按、iPad 下滑。
+    public static func deviceDefault(isPad: Bool) -> SecondaryInput {
+        isPad ? .flick : .longPress
+    }
+}
+
+extension KeyboardSettings {
+    /// 實際使用的次選字輸入方式。
+    public func resolvedSecondaryInput(isPad: Bool) -> SecondaryInput {
+        secondaryInput ?? SecondaryInput.deviceDefault(isPad: isPad)
     }
 }

@@ -1,19 +1,17 @@
 import XCTest
 @testable import IMECore
 
-/// Return、情境改變、數字列選字（Issue #7）。全部使用虛構資料。
+/// Return、情境改變、組字中的數字（Issue #7）。數字列選字（FR-U22）已移除（2026-11-29）。全部使用虛構資料。
 final class ReturnContextNumberRowTests: XCTestCase {
 
     private let twelve = (1...12).map { "字\($0)" }
 
-    private func composer(numberRow: Bool = false, display: ComposingDisplay = .bar) -> Composer {
-        var c = Composer(source: DictionaryCandidateSource([
+    private func composer(display: ComposingDisplay = .bar) -> Composer {
+        Composer(source: DictionaryCandidateSource([
             "a": twelve,
             "ab": ["三"],
             "b": ["六", "七"],
         ], maxCodeLength: 5), display: display)
-        c.numberRowSelection = numberRow
-        return c
     }
 
     // MARK: - Return（FR-K12、TBD-17）
@@ -71,60 +69,23 @@ final class ReturnContextNumberRowTests: XCTestCase {
         XCTAssertEqual(c.handle(.contextChanged), [.clearMarked])
     }
 
-    // MARK: - 數字列選字（FR-U22、TBD-14）
-
-    func testDigitOneSelectsFirstCandidate() {
-        var c = composer(numberRow: true)
-        c.handle(.key("a"))
-        XCTAssertEqual(c.handle(.key("1")), [.insert("字1")])
-        XCTAssertEqual(c.state, .idle)
-    }
-
-    func testDigitZeroSelectsTenthCandidate() {
-        var c = composer(numberRow: true)
-        c.handle(.key("a"))
-        XCTAssertEqual(c.handle(.key("0")), [.insert("字10")])
-    }
-
-    func testDigitBeyondCandidatesDoesNothing() {
-        var c = composer(numberRow: true)
-        c.handle(.key("b"))  // 只有 2 個候選
-        XCTAssertEqual(c.handle(.key("5")), [], "沒有第 5 個候選時不動作，也不送出數字")
-        XCTAssertEqual(c.state.code, "b")
-    }
+    // MARK: - 組字中的數字（FR-K17）
 
     func testDigitWhenIdleInsertsDigit() {
-        var c = composer(numberRow: true)
+        var c = composer()
         XCTAssertEqual(c.handle(.key("3")), [.insert("3")])
     }
 
-    func testDigitWithNumberRowOffCommitsThenInsertsDigit() {
-        var c = composer(numberRow: false)
+    func testDigitWhileComposingSendsCodeAsEnglish() {
+        var c = composer()
         c.handle(.key("a"))
-        XCTAssertEqual(c.handle(.key("2")), [.insert("字1"), .insert("2")])
+        XCTAssertEqual(c.handle(.key("2")), [.insert("a2")], "數字不再選字，也不送第一候選")
+        XCTAssertEqual(c.state, .idle)
     }
 
-    func testSelectionWindowFollowsExpandedPage() {
-        var c = composer(numberRow: true)
+    func testInlineDigitReplacesMarkedCode() {
+        var c = composer(display: .inline)
         c.handle(.key("a"))
-        c.selectionWindowStart = 10  // 展開候選表翻到第二頁（每頁 10 個）
-        XCTAssertEqual(c.handle(.key("2")), [.insert("字12")])
-    }
-
-    func testSelectionWindowResetsWhenCodeChanges() {
-        var c = composer(numberRow: true)
-        c.handle(.key("a"))
-        c.selectionWindowStart = 10
-        c.handle(.key("b"))
-        XCTAssertEqual(c.selectionWindowStart, 0)
-        XCTAssertEqual(c.handle(.key("1")), [.insert("三")])
-    }
-
-    func testSelectionWindowResetsAfterCommit() {
-        var c = composer(numberRow: true)
-        c.handle(.key("a"))
-        c.selectionWindowStart = 10
-        c.handle(.space)
-        XCTAssertEqual(c.selectionWindowStart, 0)
+        XCTAssertEqual(c.handle(.key("1")), [.insert("a1")], "insert 會取代 marked text")
     }
 }

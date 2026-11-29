@@ -160,13 +160,6 @@ final class ComposerTests: XCTestCase {
         XCTAssertEqual(NeighborKeys.candidates(for: "ax", source: source), ["甲", "丙", "乙"])
     }
 
-    func testNumberRowSelectsFuzzyCandidates() {
-        var c = composer()
-        c.numberRowSelection = true
-        type("qb", into: &c)
-        XCTAssertEqual(c.handle(.key("1")), [.insert("三")])
-    }
-
     func testBackspaceFixesInvalidCode() {
         var c = composer()
         type("az", into: &c)
@@ -227,17 +220,17 @@ final class ComposerTests: XCTestCase {
 
     // MARK: - 非字根鍵
 
-    func testDigitCommitsCompositionThenInsertsDigit() {
+    func testDigitWhileComposingSendsCodeAsEnglish() {
         var c = composer()
         type("a", into: &c)
-        XCTAssertEqual(c.handle(.key("3")), [.insert("一"), .insert("3")])
+        XCTAssertEqual(c.handle(.key("3")), [.insert("a3")], "字根當英文＋數字（FR-K17）")
         XCTAssertEqual(c.state, .idle)
     }
 
     func testNonCodeKeyWithInvalidCodeSendsRawLetters() {
         var c = composer()
         type("az", into: &c)
-        XCTAssertEqual(c.handle(.key("!")), [.insert("az"), .insert("！")], "中文模式符號轉全形（#6）")
+        XCTAssertEqual(c.handle(.key("!")), [.insert("az!")], "組字中的符號維持半形（FR-K17）")
     }
 
     // MARK: - 其他事件的基本行為（#7、#8 再細化）

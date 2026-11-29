@@ -238,7 +238,7 @@ final class KeyboardViewController: UIInputViewController {
         guard let url = SharedStorage.url(SharedStorage.FileName.settings) else { return }
         settings = SettingsStore(url: url).load().settings
         session?.settings = settings
-        keysView.flickEnabled = settings.flickSecondary
+        keysView.secondaryMode = settings.resolvedSecondaryInput(isPad: UIDevice.current.userInterfaceIdiom == .pad)
         keysView.trackpadStep = CGFloat(settings.cursorSpeed.pointsPerStep)
         keysView.trackpadMaxAcceleration = settings.cursorSpeed.maxAcceleration
         keysView.spaceSwipeUpEnabled = settings.blockInvalidKeys
@@ -540,10 +540,10 @@ final class KeyboardViewController: UIInputViewController {
             let base = key.output ?? ""
             let isLetter = base.first?.isLetter == true
             let text = isLetter ? (session.showsUppercase ? base.uppercased() : base.lowercased()) : base
-            // 下滑輸入的小字（FR-U25）；設定關閉時不顯示
+            // 次選字（下滑或長按輸入的小字，FR-U25）；設定關閉時不顯示
             // Shift 時換成另一組符號（FR-U25），省去切到符號頁
             let shifted = session.shift.mode != .off ? (key.shiftSecondary ?? key.secondary) : key.secondary
-            let secondary = settings.flickSecondary ? shifted : nil
+            let secondary = keysView.secondaryMode == .off ? nil : shifted
             var content = KeyContent(text: key.label ?? text, secondary: secondary)
             content.isDimmed = session.isKeyBlocked(key)  // 組不出字的字根鍵變淡（FR-K16）
             return content
@@ -618,20 +618,7 @@ final class KeyboardViewController: UIInputViewController {
     private func currentConfigKey() -> String {
         guard let session else { return "" }
         let width = Int(rootView.bounds.width)
-        return "\(session.page)|\(layoutVariant ?? "-")|\(isLandscape)|\(width)|\(showsNumberRow)"
-    }
-
-    /// 可選的數字列（FR-U22）：設定開啟時，字母頁最上方多一列數字；組字中按數字直接選字。
-    private var showsNumberRow: Bool {
-        settings.numberRow && session?.page == "alpha"
-    }
-
-    private static func insertingNumberRow(into page: LayoutPage) -> LayoutPage {
-        let digits = LayoutRow(keys: "1234567890".map { LayoutKey(char: String($0)) })
-        var result = page
-        result.rows.insert(digits, at: 0)
-        result.landscapeRows?.insert(digits, at: 0)
-        return result
+        return "\(session.page)|\(layoutVariant ?? "-")|\(isLandscape)|\(width)"
     }
 
     private var isLandscape: Bool {
@@ -646,8 +633,7 @@ final class KeyboardViewController: UIInputViewController {
 
         let landscape = isLandscape
         var metrics = layoutFile.metrics.metrics(landscape: landscape)
-        guard let basePage = layoutFile.page(session.page, variant: layoutVariant) else { return }
-        let page = showsNumberRow ? Self.insertingNumberRow(into: basePage) : basePage
+        guard let page = layoutFile.page(session.page, variant: layoutVariant) else { return }
 
         var keysHeight = keysView.requiredHeight(for: page, metrics: metrics, width: width, landscape: landscape)
         let keysHeightRequested = keysHeight

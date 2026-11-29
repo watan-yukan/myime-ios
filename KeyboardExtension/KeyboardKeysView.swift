@@ -38,8 +38,12 @@ final class KeyboardKeysView: UIView {
     /// 放大預覽可往上超出按鍵區的高度（候選列的高度）。
     var previewHeadroom: CGFloat = 44
     var showsPreview = true
-    /// 字母鍵往下滑輸入上方小字（FR-U25）。
-    var flickEnabled = true
+    /// 字母鍵上方小字的輸入方式（FR-U25）：下滑、長按或關閉。
+    /// 不是「下滑」時，在字母鍵上左右滑動就能移動游標（整個鍵盤都是觸控板，FR-U31）。
+    var secondaryMode = SecondaryInput.flick
+
+    private var flickEnabled: Bool { secondaryMode == .flick }
+    private var keyboardTrackpadEnabled: Bool { secondaryMode != .flick }
 
     // MARK: - 版面狀態
 
@@ -56,6 +60,8 @@ final class KeyboardKeysView: UIView {
     private var touchIDs: [ObjectIdentifier: Int] = [:]
     private var nextTouchID = 1
     private var locations: [Int: CGPoint] = [:]
+    /// 每根手指按下的位置（手指滑到別的鍵時，判斷移動游標仍以這裡起算）。
+    private var touchStarts: [Int: CGPoint] = [:]
     private var gestures: [Int: Gesture] = [:]
     private(set) var isTrackpadActive = false
 
@@ -65,6 +71,11 @@ final class KeyboardKeysView: UIView {
     private let previewSecondaryLabel = UILabel()
 
     private let longPressDelay: TimeInterval = 0.45
+    /// 長按輸入次選字要按住多久（FR-U25）。
+    private let secondaryLongPressDelay: TimeInterval = 0.4
+    /// 字母鍵上左右滑動超過這個距離（以手指按下的位置起算、橫向為主）就變成移動游標（FR-U31）。
+    /// 比一個鍵寬略大：小幅滑到隔壁鍵仍是「改按隔壁鍵」。
+    private let keyDragDistance: CGFloat = 36
     private let backspaceDelay: TimeInterval = 0.4
     private let backspaceInterval: TimeInterval = 0.08
     /// 空白鍵上橫向移動超過這個距離就直接進入移動游標模式（不用長按）。
@@ -176,6 +187,7 @@ final class KeyboardKeysView: UIView {
         gestures.removeAll()
         touchIDs.removeAll()
         locations.removeAll()
+        touchStarts.removeAll()
         for cap in caps.values {
             cap.setPressed(false)
             cap.setFlickProgress(0)
@@ -206,6 +218,7 @@ final class KeyboardKeysView: UIView {
             touchIDs[ObjectIdentifier(touch)] = id
             let point = touch.location(in: self)
             locations[id] = point
+            touchStarts[id] = point
             apply(tracker.began(id: id, at: point))
         }
     }
@@ -216,6 +229,7 @@ final class KeyboardKeysView: UIView {
             let point = touch.location(in: self)
             locations[id] = point
             if let gesture = gestures[id] {
+                if let start = touchStarts[id] { startKeyTrackpadIfNeeded(gesture, touchStart: start, point: point) }
                 handleMove(gesture, to: point)
                 if gesture.locksKey { continue }  // 空白、⌫、替代字元選單：手指移動不改變目標鍵
             }
@@ -228,6 +242,7 @@ final class KeyboardKeysView: UIView {
             guard let id = touchIDs.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
             apply(tracker.ended(id: id))
             locations[id] = nil
+            touchStarts[id] = nil
         }
     }
 
@@ -236,6 +251,7 @@ final class KeyboardKeysView: UIView {
             guard let id = touchIDs.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
             apply(tracker.cancelled(id: id))
             locations[id] = nil
+            touchStarts[id] = nil
         }
     }
 
@@ -269,6 +285,8 @@ final class KeyboardKeysView: UIView {
         var flickLock = false
         /// 已跨過下滑門檻，放開時輸入上方小字。
         var flicked = false
+        /// 長按選單裡排第一個的次選字（FR-U25）。
+        var secondaryInPopup: String?
         /// 觸控板加速：上一次移動的位置與時間。
         var lastMoveX: CGFloat = 0
         var lastMoveTime: TimeInterval = 0
@@ -280,7 +298,7 @@ final class KeyboardKeysView: UIView {
         }
 
         var locksKey: Bool {
-            frame.key.type == .space || frame.key.type == .backspace || alternates != nil || flickLock
+            frame.key.type == .space || frame.key.type == .backspace || alternates != nil || flickLock || isTrackpad
         }
 
         func cancelTimers() {
@@ -311,6 +329,9 @@ final class KeyboardKeysView: UIView {
             schedule(gesture, after: backspaceDelay) { [weak self] in self?.startBackspaceRepeat(gesture) }
         case .space:
             schedule(gesture, after: longPressDelay) { [weak self] in self?.startTrackpad(gesture) }
+        case .char where secondaryMode == .longPress && contentProvider(frame.key).secondary != nil:
+            // 長按輸入次選字（FR-U25）；有替代字元的鍵改成選單，次選字排第一個
+            schedule(gesture, after: secondaryLongPressDelay) { [weak self] in self?.armSecondaryByLongPress(gesture) }
         case .char where !alternatesProvider(frame.key).isEmpty:
             schedule(gesture, after: longPressDelay) { [weak self] in self?.showAlternates(gesture) }
         default:
@@ -333,7 +354,12 @@ final class KeyboardKeysView: UIView {
             let selected = popup.selectedOption
             popup.removeFromSuperview()
             gesture.alternates = nil
-            if committed, let selected { onAlternateSelected?(selected) }
+            guard committed, let selected else { return }
+            if selected == gesture.secondaryInPopup {
+                onSecondary?(selected)  // 次選字照下滑輸入的規則處理（組字、全形、不解除 Shift）
+            } else {
+                onAlternateSelected?(selected)
+            }
             return
         }
         if committed, !gesture.consumed {
@@ -353,22 +379,13 @@ final class KeyboardKeysView: UIView {
 
     private func handleMove(_ gesture: Gesture, to point: CGPoint) {
         gesture.last = point
+        if gesture.isTrackpad {
+            moveTrackpad(gesture, to: point)
+            return
+        }
         switch gesture.frame.key.type {
         case .space:
-            if gesture.isTrackpad {
-                // 手指速度決定倍率：慢慢移一次一個字，快速滑動一次跳 2～3 個字
-                let now = ProcessInfo.processInfo.systemUptime
-                let elapsed = max(now - gesture.lastMoveTime, 0.001)
-                let speed = abs(point.x - gesture.lastMoveX) / CGFloat(elapsed)
-                gesture.lastMoveX = point.x
-                gesture.lastMoveTime = now
-                let steps = Int(((point.x - gesture.trackpadAnchor) / trackpadStep).rounded(.towardZero))
-                if steps != 0 {
-                    gesture.trackpadAnchor += CGFloat(steps) * trackpadStep
-                    let factor = min(speed > 700 ? 3 : (speed > 350 ? 2 : 1), trackpadMaxAcceleration)
-                    onTrackpadMove?(steps * factor)
-                }
-            } else if spaceSwipeUpEnabled, !gesture.consumed, gesture.start.y - point.y > spaceSwipeUpDistance,
+            if spaceSwipeUpEnabled, !gesture.consumed, gesture.start.y - point.y > spaceSwipeUpDistance,
                       gesture.start.y - point.y > abs(point.x - gesture.start.x) {
                 // 往上滑：切換中 / 英，放開時不再輸入空白（FR-K16）
                 gesture.cancelTimers()
@@ -389,12 +406,62 @@ final class KeyboardKeysView: UIView {
         case .char:
             if let popup = gesture.alternates {
                 popup.updateSelection(atX: point.x)
-            } else {
+            } else if flickEnabled {
                 handleFlick(gesture, to: point)
             }
         default:
             break
         }
+    }
+
+    /// 觸控板模式的移動：手指速度決定倍率，慢慢移一次一個字，快速滑動一次跳 2～3 個字。
+    private func moveTrackpad(_ gesture: Gesture, to point: CGPoint) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let elapsed = max(now - gesture.lastMoveTime, 0.001)
+        let speed = abs(point.x - gesture.lastMoveX) / CGFloat(elapsed)
+        gesture.lastMoveX = point.x
+        gesture.lastMoveTime = now
+        let steps = Int(((point.x - gesture.trackpadAnchor) / trackpadStep).rounded(.towardZero))
+        if steps != 0 {
+            gesture.trackpadAnchor += CGFloat(steps) * trackpadStep
+            let factor = min(speed > 700 ? 3 : (speed > 350 ? 2 : 1), trackpadMaxAcceleration)
+            onTrackpadMove?(steps * factor)
+        }
+    }
+
+    /// 整個鍵盤當觸控板（FR-U31，次選字不是「下滑」時）：在字母或符號鍵上以橫向為主滑動超過
+    /// `keyDragDistance`，就改成移動游標，放開時不輸入任何字。錨點設在超過門檻的位置，游標從這裡開始走。
+    private func startKeyTrackpadIfNeeded(_ gesture: Gesture, touchStart: CGPoint, point: CGPoint) {
+        guard keyboardTrackpadEnabled, gesture.frame.key.type == .char, !gesture.isTrackpad, !gesture.consumed,
+              !gesture.flicked, gesture.alternates == nil else { return }
+        let dx = point.x - touchStart.x
+        let dy = point.y - touchStart.y
+        guard abs(dx) > keyDragDistance, abs(dx) > abs(dy) * 1.5 else { return }
+        gesture.cancelTimers()
+        previewView.isHidden = true
+        caps[gesture.frame.id]?.setPressed(false)
+        startTrackpad(gesture, anchor: point.x)
+    }
+
+    /// 長按到時間（FR-U25）：沒有替代字元的鍵，放大預覽換成次選字並震一下，放開就輸入；
+    /// 有替代字元的鍵（英文字母的重音字、符號鍵）跳出選單，次選字排第一個並預設選中。
+    private func armSecondaryByLongPress(_ gesture: Gesture) {
+        guard gestures.values.contains(where: { $0 === gesture }), !gesture.isTrackpad,
+              let secondary = contentProvider(gesture.frame.key).secondary else { return }
+        let alternates = alternatesProvider(gesture.frame.key).filter { $0 != secondary }
+        if !alternates.isEmpty {
+            gesture.secondaryInPopup = secondary
+            showAlternates(gesture, options: [secondary] + alternates)
+            return
+        }
+        gesture.flicked = true
+        gesture.flickLock = true  // 之後手指移動不再換鍵
+        if showsPreview {
+            setPreviewFlickProgress(1)
+        } else {
+            caps[gesture.frame.id]?.setFlickProgress(1)
+        }
+        onSecondaryArmed?()
     }
 
     /// 往下滑輸入上方小字（FR-U25）：往下為主時鎖定在原鍵；超過半個鍵高才算數，滑回去可取消。
@@ -480,7 +547,7 @@ final class KeyboardKeysView: UIView {
         previewLabel.frame = previewView.bounds
         previewSecondaryLabel.frame = previewView.bounds
         previewLabel.text = text
-        previewSecondaryLabel.text = flickEnabled ? contentProvider(frame.key).secondary : nil
+        previewSecondaryLabel.text = secondaryMode == .off ? nil : contentProvider(frame.key).secondary
         previewView.isHidden = false
         bringSubviewToFront(previewView)
     }
@@ -508,9 +575,9 @@ final class KeyboardKeysView: UIView {
         previewLabel.alpha = 1 - p
     }
 
-    private func showAlternates(_ gesture: Gesture) {
-        guard gestures.values.contains(where: { $0 === gesture }) else { return }
-        let options = alternatesProvider(gesture.frame.key)
+    private func showAlternates(_ gesture: Gesture, options given: [String]? = nil) {
+        guard gestures.values.contains(where: { $0 === gesture }), !gesture.isTrackpad else { return }
+        let options = given ?? alternatesProvider(gesture.frame.key)
         guard !options.isEmpty else { return }
 
         previewView.isHidden = true

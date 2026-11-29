@@ -5,6 +5,13 @@ import IMECore
 struct SettingsPage: View {
     @EnvironmentObject private var model: AppModel
 
+    /// 次選字輸入方式：沒設定過時顯示裝置預設（iPhone 長按、iPad 下滑）；選了就存成明確的值。
+    private var secondaryInput: Binding<SecondaryInput> {
+        Binding(
+            get: { model.settings.resolvedSecondaryInput(isPad: UIDevice.current.userInterfaceIdiom == .pad) },
+            set: { model.settings.secondaryInput = $0 })
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -46,8 +53,11 @@ struct SettingsPage: View {
                 }
 
                 Section {
-                    Toggle("數字列選字", isOn: $model.settings.numberRow)
-                    Toggle("字母鍵下滑輸入", isOn: $model.settings.flickSecondary)
+                    Picker("次選字輸入", selection: secondaryInput) {
+                        Text("長按").tag(SecondaryInput.longPress)
+                        Text("下滑").tag(SecondaryInput.flick)
+                        Text("關閉").tag(SecondaryInput.off)
+                    }
                     Toggle("鄰鍵容錯候選", isOn: $model.settings.fuzzyNeighborKeys)
                     Toggle("停用組不出字的鍵", isOn: $model.settings.blockInvalidKeys)
                     Toggle("鍵盤中間預覽送出的字", isOn: $model.settings.commitFlash)
@@ -61,7 +71,7 @@ struct SettingsPage: View {
                 } header: {
                     Text("候選字")
                 } footer: {
-                    Text("鍵盤中間預覽送出的字：組字時在鍵盤中上方淡淡顯示按空白會送出的字，按空白後這個字放大淡出。鄰鍵容錯候選：打的字根查不到字時，把其中一碼換成旁邊的鍵再查，以淡色列在候選列，點選才會送出。停用組不出字的鍵：組字時接下去組不出字的字母鍵會變淡、按了沒反應；這時在空白鍵上往上滑可切換英文（空白鍵顯示 English），再上滑一次回到中文，下次叫出鍵盤也會自動回到中文。組字顯示在輸入框內時，少數 App 可能顯示異常；有問題請改回「鍵盤上方」。")
+                    Text("次選字輸入：字母鍵上方的小字（數字、符號）用長按或下滑輸入；不是「下滑」時，在字母鍵上左右滑動就能移動游標（整個鍵盤都是觸控板）。iPhone 預設長按、iPad 預設下滑。鍵盤中間預覽送出的字：組字時在鍵盤中上方淡淡顯示按空白會送出的字，按空白後這個字放大淡出。鄰鍵容錯候選：打的字根查不到字時，把其中一碼換成旁邊的鍵再查，以淡色列在候選列，點選才會送出。停用組不出字的鍵：組字時接下去組不出字的字母鍵會變淡、按了沒反應；這時在空白鍵上往上滑可切換英文（空白鍵顯示 English），再上滑一次回到中文，下次叫出鍵盤也會自動回到中文。組字顯示在輸入框內時，少數 App 可能顯示異常；有問題請改回「鍵盤上方」。")
                 }
 
                 Section {
