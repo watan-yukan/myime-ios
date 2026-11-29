@@ -101,6 +101,8 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
     public var phraseLearning = true
     /// 內建詞庫聯想（FR-S02，預設開啟）。
     public var builtinLexicon = true
+    /// 自訂字根排在碼表候選字前面（FR-K18，預設開啟）；關閉時接在後面。
+    public var customCodesFirst = true
     public var clipboard = ClipboardSettings()
     public var theme = ThemeSelection()
     public var backup = BackupSettings()
@@ -111,7 +113,7 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
         case schemaVersion, keySound, haptics, autoCapitalize, doubleSpacePeriod
         case spaceSwipeUpEnglish, spaceSwipeUpAppendSpace, autoCapitalizeEnglishSend
         case fullWidthPunctuation, secondaryInput, longPressSpeed, fuzzyNeighborKeys, commitFlash, cursorSpeed, blockInvalidKeys, keycapLabel, composingDisplay, candidateCount
-        case phraseLearning, builtinLexicon, clipboard, theme, backup
+        case phraseLearning, builtinLexicon, customCodesFirst, clipboard, theme, backup
     }
 
     /// 舊版欄位，只在讀取時轉換。`numberRow`（數字列）已移除（2026-11-29），讀到會忽略。
@@ -148,6 +150,7 @@ public struct KeyboardSettings: Equatable, Sendable, Codable {
         candidateCount = try c.decodeIfPresent(Int.self, forKey: .candidateCount) ?? d.candidateCount
         phraseLearning = try c.decodeIfPresent(Bool.self, forKey: .phraseLearning) ?? d.phraseLearning
         builtinLexicon = try c.decodeIfPresent(Bool.self, forKey: .builtinLexicon) ?? d.builtinLexicon
+        customCodesFirst = try c.decodeIfPresent(Bool.self, forKey: .customCodesFirst) ?? d.customCodesFirst
         clipboard = try c.decodeIfPresent(ClipboardSettings.self, forKey: .clipboard) ?? d.clipboard
         theme = try c.decodeIfPresent(ThemeSelection.self, forKey: .theme) ?? d.theme
         backup = try c.decodeIfPresent(BackupSettings.self, forKey: .backup) ?? d.backup

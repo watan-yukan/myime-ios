@@ -75,7 +75,8 @@ final class BackupService: ObservableObject {
         }
         return BackupFile(
             appVersion: version, createdAt: Date(), settings: model.settings,
-            phrases: model.allPhraseRecords, tableHint: hint)
+            phrases: model.allPhraseRecords, tableHint: hint,
+            customCodes: model.customCodes.entries)
     }
 
     /// 寫一份到暫存資料夾，供分享（匯出）。
@@ -150,6 +151,10 @@ final class BackupService: ObservableObject {
         if let phrases = result.phrases {
             model.replacePhrases(with: phrases)
             restored.append("常用詞")
+        }
+        if let customCodes = result.customCodes {
+            model.replaceCustomCodes(with: customCodes)
+            restored.append("自訂字根")
         }
         var lines = [restored.isEmpty ? "沒有可還原的內容。" : "已還原：" + restored.joined(separator: "、") + "。"]
         if !result.skippedSections.isEmpty {

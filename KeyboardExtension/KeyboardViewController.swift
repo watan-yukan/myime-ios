@@ -78,7 +78,7 @@ final class KeyboardViewController: UIInputViewController {
     private var settings = KeyboardSettings()
     private var theme = BuiltinThemes.native()
     private var isDark = false
-    private var tableStamp: Date?
+    private var sourceStamp: String?
     private var tableHint: String? = "請先在 MyIME App 匯入碼表"
 
     /// 隱形 view 上下貼齊 root、高度為期望值；系統以內容計算自訂鍵盤高度時會採用。
@@ -248,18 +248,25 @@ final class KeyboardViewController: UIInputViewController {
     /// 載入碼表與引擎；碼表沒有變動時沿用現有引擎，不會讓使用者的中 / 英模式被重置。
     private func loadSession() {
         let index = TableProvider.loadForKeyboard(hasFullAccess: hasFullAccess)
-        let stamp = TableProvider.cacheStamp
-        if session != nil, stamp == tableStamp { return }
-        tableStamp = stamp
+        let custom = CustomCodeProvider.loadForKeyboard(hasFullAccess: hasFullAccess)
+        // 碼表、自訂字根或自訂字根排序有變動才重建引擎
+        let stamp = [TableProvider.cacheStamp, custom.stamp].map { $0.map { "\($0.timeIntervalSince1970)" } ?? "-" }
+            .joined(separator: "|") + "|\(settings.customCodesFirst)"
+        if session != nil, stamp == sourceStamp { return }
+        sourceStamp = stamp
 
-        let source: any CandidateSource
+        let base: any CandidateSource
         if let index {
-            source = index
+            base = index
             tableHint = nil
         } else {
-            source = DictionaryCandidateSource([:])
-            tableHint = hasFullAccess ? "請先在 MyIME App 匯入碼表" : "請開啟完整取用並在 App 匯入碼表"
+            base = DictionaryCandidateSource([:])
+            // 只有自訂字根時照樣可以打，不顯示提示
+            tableHint = custom.table.isEmpty
+                ? (hasFullAccess ? "請先在 MyIME App 匯入碼表" : "請開啟完整取用並在 App 匯入碼表") : nil
         }
+        let source: any CandidateSource = custom.table.isEmpty
+            ? base : CompositeCandidateSource(base: base, custom: custom.table, customFirst: settings.customCodesFirst)
         let newSession = KeyboardSession(source: source, settings: settings)
         newSession.output = output
         newSession.phraseStore = phraseStore

@@ -27,10 +27,12 @@ public struct BackupFile: Codable, Equatable {
     public var settings: KeyboardSettings
     public var phrases: [PhraseRecord]
     public var tableHint: TableHint?
+    /// 自訂字根（FR-K18）。選填欄位，舊備份沒有也能還原，不需升版。
+    public var customCodes: [CustomCodeEntry]?
 
     public init(
         appVersion: String, createdAt: Date, settings: KeyboardSettings,
-        phrases: [PhraseRecord], tableHint: TableHint? = nil
+        phrases: [PhraseRecord], tableHint: TableHint? = nil, customCodes: [CustomCodeEntry]? = nil
     ) {
         self.schemaVersion = Self.currentSchemaVersion
         self.app = Self.appName
@@ -39,6 +41,7 @@ public struct BackupFile: Codable, Equatable {
         self.settings = settings
         self.phrases = phrases
         self.tableHint = tableHint
+        self.customCodes = customCodes
     }
 }
 
@@ -54,6 +57,8 @@ public struct RestoreResult: Equatable {
     public var settings: KeyboardSettings?
     public var phrases: [PhraseRecord]?
     public var tableHint: BackupFile.TableHint?
+    /// 備份裡沒有這個區段（舊備份）時為 nil，還原時不動目前的自訂字根。
+    public var customCodes: [CustomCodeEntry]? = nil
     public var createdAt: Date?
     public var appVersion: String
     /// 無法讀取而略過的區段名稱。
@@ -97,10 +102,11 @@ public enum BackupCodec {
         let settings = section("settings", as: KeyboardSettings.self)
         let phrases = section("phrases", as: [PhraseRecord].self)
         let hint = section("tableHint", as: BackupFile.TableHint.self)
+        let customCodes = section("customCodes", as: [CustomCodeEntry].self)
         let created = (root["createdAt"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
 
         return RestoreResult(
-            settings: settings, phrases: phrases, tableHint: hint, createdAt: created,
+            settings: settings, phrases: phrases, tableHint: hint, customCodes: customCodes, createdAt: created,
             appVersion: root["appVersion"] as? String ?? "", skippedSections: skipped)
     }
 

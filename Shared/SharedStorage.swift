@@ -35,6 +35,8 @@ enum SharedStorage {
         /// 匯入的原始 .cin 副本：索引格式升版時用來重建；不進備份、不上傳（R-LIU-1）。
         static let tableSource = "table_source.cin"
         static let phrases = "phrases.json"
+        /// 自訂字根（FR-K18）；會放進備份。
+        static let customCodes = "custom_codes.json"
     }
 
     static var containerURL: URL? {

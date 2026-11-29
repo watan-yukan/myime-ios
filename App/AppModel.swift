@@ -37,6 +37,7 @@ final class AppModel: ObservableObject {
         loadTableMeta()
         loadHeartbeat()
         loadPhrases()
+        loadCustomCodes()
     }
 
     private func loadSettings() {
@@ -93,6 +94,7 @@ final class AppModel: ObservableObject {
             }.value
             try writeTable(result, sourceData: data, fileName: fileName)
             loadTableMeta()
+            cachedTableIndex = nil
             importState = .succeeded(result.summary)
             logger.info("table imported, entries=\(result.summary.entryCount)")
         } catch let error as TableImportError {
@@ -138,6 +140,7 @@ final class AppModel: ObservableObject {
             if let url = SharedStorage.url(name) { try? FileManager.default.removeItem(at: url) }
         }
         tableMeta = nil
+        cachedTableIndex = nil
         importState = .idle
     }
 
@@ -194,6 +197,116 @@ final class AppModel: ObservableObject {
         phraseStore = PhraseStore(records: records, hidden: phraseStore.hidden)  // 備份不含隱藏清單，保留目前的
         phrasesWritable = true
         commitPhraseChanges()
+    }
+
+    // MARK: - 自訂字根（FR-K18）
+
+    @Published private(set) var customCodes = CustomCodeTable()
+    @Published private(set) var customCodesWritable = true
+    private var cachedTableIndex: TableIndex?
+
+    private func loadCustomCodes() {
+        guard let url = SharedStorage.url(SharedStorage.FileName.customCodes) else { return }
+        let loaded = CustomCodeFileStore(url: url).load()
+        customCodes = loaded.table
+        customCodesWritable = loaded.writable
+    }
+
+    /// 新增或修改後存檔；失敗回傳給使用者看的訊息。
+    private func saveCustomCodes(_ table: CustomCodeTable) -> String? {
+        guard customCodesWritable else { return "自訂字根檔比這版 App 新，只能檢視、不能修改。請更新 App。" }
+        guard let url = SharedStorage.url(SharedStorage.FileName.customCodes) else {
+            return "共用容器無法使用。"
+        }
+        do {
+            if table.isEmpty {
+                try? FileManager.default.removeItem(at: url)
+            } else {
+                try CustomCodeFileStore(url: url).save(table)
+            }
+            customCodes = table
+            logger.info("custom codes saved, count=\(table.entries.count)")
+            return nil
+        } catch {
+            return "存檔失敗：\(error.localizedDescription)"
+        }
+    }
+
+    /// 回傳 nil 表示成功，否則是錯誤訊息。
+    func addCustomCode(code: String, text: String) -> String? {
+        var table = customCodes
+        do {
+            try table.add(code: code, text: text)
+        } catch let error as CustomCodeTable.ValidationError {
+            return Self.message(for: error)
+        } catch {
+            return error.localizedDescription
+        }
+        return saveCustomCodes(table)
+    }
+
+    func updateCustomCode(_ entry: CustomCodeEntry, code: String, text: String) -> String? {
+        var table = customCodes
+        do {
+            try table.update(entry, code: code, text: text)
+        } catch let error as CustomCodeTable.ValidationError {
+            return Self.message(for: error)
+        } catch {
+            return error.localizedDescription
+        }
+        return saveCustomCodes(table)
+    }
+
+    func removeCustomCode(_ entry: CustomCodeEntry) {
+        var table = customCodes
+        table.remove(entry)
+        _ = saveCustomCodes(table)
+    }
+
+    /// 匯入文字檔（每行「字根<Tab>字詞」）；回傳摘要訊息。
+    func importCustomCodes(from url: URL) -> String {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url),
+              let content = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else {
+            return "讀不到這個檔案，請確認是 UTF-8 文字檔。"
+        }
+        var table = customCodes
+        let summary = table.importText(content)
+        if summary.added > 0, let error = saveCustomCodes(table) { return error }
+        return "新增 \(summary.added) 筆" + (summary.skipped > 0 ? "，略過 \(summary.skipped) 行（格式不對、不合規則或重複）。" : "。")
+    }
+
+    /// 匯出成暫存的文字檔，給分享面板用。
+    func exportCustomCodesFile() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("MyIME-自訂字根.txt")
+        try Data(customCodes.exportText().utf8).write(to: url, options: .atomic)
+        return url
+    }
+
+    /// 還原用：以備份的自訂字根取代目前的。
+    func replaceCustomCodes(with entries: [CustomCodeEntry]) {
+        customCodesWritable = true
+        _ = saveCustomCodes(CustomCodeTable(entries: entries))
+    }
+
+    /// 碼表裡這個字根原本的候選字（新增時提示自訂的字會排在哪裡）。
+    func tableCandidates(for rawCode: String) -> [String] {
+        let code = CustomCodeTable.normalize(code: rawCode)
+        guard !code.isEmpty, tableMeta != nil else { return [] }
+        if cachedTableIndex == nil { cachedTableIndex = TableProvider.loadForApp() }
+        return cachedTableIndex?.candidates(for: code) ?? []
+    }
+
+    static func message(for error: CustomCodeTable.ValidationError) -> String {
+        switch error {
+        case .emptyCode: return "請輸入字根。"
+        case .codeTooLong: return "字根最多 \(CustomCodeTable.maxCodeLength) 碼。"
+        case .invalidCodeCharacter(let character): return "字根只能用英文字母和 , .（不能用「\(character)」）。"
+        case .emptyText: return "請輸入要出的字或詞。"
+        case .textTooLong: return "字詞最多 \(CustomCodeTable.maxTextLength) 個字。"
+        case .duplicate: return "這個字根已經有同樣的字了。"
+        }
     }
 
     // MARK: - 狀態面板（FR-A11）

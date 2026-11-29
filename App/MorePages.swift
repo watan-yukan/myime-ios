@@ -13,6 +13,11 @@ struct MorePage: View {
                     Label("常用詞", systemImage: "text.quote")
                 }
                 NavigationLink {
+                    CustomCodesPage()
+                } label: {
+                    Label("自訂字根", systemImage: "character.book.closed")
+                }
+                NavigationLink {
                     BackupPage()
                 } label: {
                     Label("備份與還原", systemImage: "externaldrive.badge.icloud")
@@ -126,6 +131,183 @@ struct PhrasesPage: View {
     }
 }
 
+/// 自訂字根（FR-K18）：補充碼表沒有的字，或自訂常用詞的縮寫碼。
+struct CustomCodesPage: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var newCode = ""
+    @State private var newText = ""
+    @State private var search = ""
+    @State private var editing: CustomCodeEntry?
+    @State private var message: String?
+    @State private var showImporter = false
+    @State private var shareURL: URL?
+
+    private var filtered: [CustomCodeEntry] {
+        let keyword = search.trimmingCharacters(in: .whitespaces).lowercased()
+        let entries = model.customCodes.entries.reversed()  // 最新的在上面
+        guard !keyword.isEmpty else { return Array(entries) }
+        return entries.filter { $0.code.contains(keyword) || $0.text.localizedCaseInsensitiveContains(keyword) }
+    }
+
+    var body: some View {
+        List {
+            if !model.customCodesWritable {
+                Section {
+                    Text("自訂字根檔比這版 App 新，只能檢視、不能修改。請更新 App。").foregroundStyle(.orange)
+                }
+            }
+
+            Section {
+                TextField("字根，例如 xyz", text: $newCode)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.body.monospaced())
+                TextField("要出的字或詞，例如 堃", text: $newText)
+                    .submitLabel(.done)
+                    .onSubmit(add)
+                Button("新增", action: add)
+                    .disabled(newCode.trimmingCharacters(in: .whitespaces).isEmpty
+                        || newText.trimmingCharacters(in: .whitespaces).isEmpty)
+            } header: {
+                Text("新增")
+            } footer: {
+                let existing = model.tableCandidates(for: newCode)
+                if existing.isEmpty {
+                    Text("字根可用英文字母和 , .，最多 \(CustomCodeTable.maxCodeLength) 碼；字詞最多 \(CustomCodeTable.maxTextLength) 字。")
+                } else {
+                    Text("碼表裡這個字根已經有：\(existing.prefix(8).joined(separator: " "))\(existing.count > 8 ? " …" : "")。自訂的字會排在它們\(model.settings.customCodesFirst ? "前面" : "後面")。")
+                }
+            }
+
+            Section {
+                Toggle("自訂的字排在碼表前面", isOn: $model.settings.customCodesFirst)
+            } footer: {
+                Text("開啟時按空白直接送出自訂的字；關閉時接在碼表的候選字後面。")
+            }
+
+            Section("已自訂（\(model.customCodes.entries.count)）") {
+                if model.customCodes.isEmpty {
+                    Text("還沒有自訂字根。也可以從右上角匯入文字檔（每行「字根<Tab>字詞」）。")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(filtered) { entry in
+                    Button {
+                        editing = entry
+                    } label: {
+                        HStack {
+                            Text(entry.code).font(.body.monospaced()).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(entry.text).foregroundStyle(.primary).lineLimit(1)
+                        }
+                    }
+                    .swipeActions {
+                        Button("刪除", role: .destructive) { model.removeCustomCode(entry) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("自訂字根")
+        .searchable(text: $search, prompt: "搜尋字根或字詞")
+        .onChange(of: model.settings) { _, _ in model.saveSettings() }
+        .toolbar {
+            Menu {
+                Button("匯入文字檔…") { showImporter = true }
+                Button("匯出文字檔…") {
+                    do {
+                        shareURL = try model.exportCustomCodesFile()
+                    } catch {
+                        message = "匯出失敗：\(error.localizedDescription)"
+                    }
+                }
+                .disabled(model.customCodes.isEmpty)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.plainText, .text]) { result in
+            switch result {
+            case .success(let url): message = model.importCustomCodes(from: url)
+            case .failure(let error): message = "選取失敗：\(error.localizedDescription)"
+            }
+        }
+        .sheet(item: $editing) { entry in
+            CustomCodeEditor(entry: entry)
+        }
+        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+            if let shareURL { ShareSheet(url: shareURL) }
+        }
+        .alert("自訂字根", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("好") {}
+        } message: {
+            Text(message ?? "")
+        }
+    }
+
+    private func add() {
+        if let error = model.addCustomCode(code: newCode, text: newText) {
+            message = error
+        } else {
+            newCode = ""
+            newText = ""
+        }
+    }
+}
+
+/// 修改一筆自訂字根。
+private struct CustomCodeEditor: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let entry: CustomCodeEntry
+    @State private var code = ""
+    @State private var text = ""
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("字根") {
+                    TextField("字根", text: $code)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.body.monospaced())
+                }
+                Section("字詞") {
+                    TextField("字詞", text: $text)
+                }
+                if let error {
+                    Section { Text(error).foregroundStyle(.red) }
+                }
+                Section {
+                    Button("刪除這筆", role: .destructive) {
+                        model.removeCustomCode(entry)
+                        dismiss()
+                    }
+                }
+            }
+            .navigationTitle("修改自訂字根")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") {
+                        if let message = model.updateCustomCode(entry, code: code, text: text) {
+                            error = message
+                        } else {
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                code = entry.code
+                text = entry.text
+            }
+        }
+    }
+}
+
 /// 備份與還原（FR-A12、D04、D05）。
 struct BackupPage: View {
     @EnvironmentObject private var model: AppModel
@@ -151,7 +333,7 @@ struct BackupPage: View {
             } header: {
                 Text("自動備份")
             } footer: {
-                Text("備份存在你在「檔案」App 選的資料夾（例如 iCloud Drive），重裝後可以一鍵還原。備份內容是設定與常用詞，**不含碼表**，也不含剪貼簿。")
+                Text("備份存在你在「檔案」App 選的資料夾（例如 iCloud Drive），重裝後可以一鍵還原。備份內容是設定、常用詞與自訂字根，**不含碼表**，也不含剪貼簿。")
             }
 
             if !backup.backups.isEmpty {
@@ -182,7 +364,7 @@ struct BackupPage: View {
             } header: {
                 Text("手動")
             } footer: {
-                Text("還原會用備份取代目前的設定與常用詞。")
+                Text("還原會用備份取代目前的設定、常用詞與自訂字根（舊備份沒有自訂字根時保留目前的）。")
             }
         }
         .navigationTitle("備份與還原")
@@ -210,7 +392,7 @@ struct BackupPage: View {
             if let shareURL { ShareSheet(url: shareURL) }
         }
         .confirmationDialog(
-            "還原會取代目前的設定與常用詞", isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }),
+            "還原會取代目前的設定、常用詞與自訂字根", isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }),
             titleVisibility: .visible
         ) {
             Button("還原", role: .destructive) {
